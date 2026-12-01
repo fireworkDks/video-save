@@ -45,6 +45,8 @@ SDK 查找顺序：显式参数、`ANDROID_SDK_ROOT`、`ANDROID_HOME`，最后�
 
 ## 测试层次
 
+CI 中 Python 3.9/3.12 使用固定的 `ubuntu-22.04` 镜像，避免 `ubuntu-latest` 升级到不提供 Python 3.9 的系统。一组矩阵失败时不自动取消另一组。Action 的运行时弃用警告与作业失败原因需分开判断；Android 失败应查看其具体红色步骤日志。
+
 ```powershell
 python -m unittest discover -s tests -v
 npm test

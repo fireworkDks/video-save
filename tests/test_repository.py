@@ -56,6 +56,14 @@ class RepositoryTests(unittest.TestCase):
             self.assertNotIn("D:\\WorkApp", source)
         self.assertIn("JAVA_HOME", (ROOT / "android/toolchain.ps1").read_text(encoding="utf-8"))
 
+    def test_ci_preserves_python39_runner_compatibility(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: ubuntu-22.04", workflow)
+        self.assertNotIn("runs-on: ubuntu-latest", workflow)
+        self.assertIn("fail-fast: false", workflow)
+        self.assertIn("python: ['3.9', '3.12']", workflow)
+        self.assertIn("actions/setup-java@v5", workflow)
+
     @unittest.skipUnless(shutil.which("git"), "Git is optional for an extracted source archive")
     def test_tracked_personal_config_blocks_release(self):
         with tempfile.TemporaryDirectory() as directory:
