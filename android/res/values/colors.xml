@@ -1,0 +1,12 @@
+<resources>
+    <color name="brand_teal">#247B70</color>
+    <color name="soft_blue">#416D9C</color>
+    <color name="soft_amber">#8C622C</color>
+    <color name="soft_plum">#75638C</color>
+    <color name="soft_red">#A34843</color>
+    <color name="surface_background">#F6F7F9</color>
+    <color name="surface_blue">#EDF3FA</color>
+    <color name="surface_amber">#FAF2E6</color>
+    <color name="surface_teal">#EAF4F0</color>
+    <color name="surface_plum">#F2EEF7</color>
+</resources>

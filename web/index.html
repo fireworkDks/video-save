@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101522">
+  <meta name="local-token" content="__CSRF_TOKEN__">
+  <title>抖音视频 · 本机下载</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="badge"><span class="dot"></span> 在你的设备上运行</span>
+      <h1>分享一下，<br><span>视频留下。</span></h1>
+      <p class="subtitle">复制抖音分享链接，粘贴后逐条保存到本机。</p>
+    </header>
+    <section class="card" aria-labelledby="input-title">
+      <div class="section-heading"><h2 id="input-title">粘贴分享内容</h2><span class="step">01 / 识别</span></div>
+      <label for="share">支持整段分享文字、抖音短链接或视频页面链接</label>
+      <textarea id="share" rows="5" maxlength="12000" placeholder="在抖音里点“分享 → 复制链接”，然后把内容粘贴到这里…" spellcheck="false"></textarea>
+      <div class="input-tools"><button id="paste" class="text-button" type="button">从剪贴板粘贴</button><button id="clear" class="text-button muted" type="button">清空内容</button></div>
+      <button id="parse" class="primary full" type="button">识别视频 <span aria-hidden="true">→</span></button>
+      <p class="hint">一次一个链接，不上传到第三方解析服务。静态解析失败时自动使用独立浏览器加载；首次可能需要几十秒。</p>
+    </section>
+    <section id="result" class="card result" aria-labelledby="result-title" hidden>
+      <div class="section-heading"><h2 id="result-title">视频任务</h2><span id="status-tag" class="step">02 / 保存</span></div>
+      <div id="video-info" hidden><h3 id="video-title"></h3><p id="video-meta" class="muted"></p></div>
+      <p id="message" role="status" aria-live="polite"></p>
+      <details id="browser-help" hidden>
+        <summary>浏览器辅助（自动解析失败时使用）</summary>
+        <p class="hint">此方式需要手动设置书签，不是自动解析。仅适用于浏览器能正常播放的公开视频，不读取或上传账号 Cookie。</p>
+        <ol class="hint">
+          <li>复制下方书签代码，新建浏览器书签，将代码粘贴为书签的网址。需保留开头的 javascript:。</li>
+          <li>打开对应的官方视频页面并播放，再运行这个书签。安卓 Chrome 可在地址栏输入书签名称，选择该书签。</li>
+          <li>复制弹窗里的完整 JSON，回到本页粘贴并导入。若浏览器禁止书签脚本，则该辅助方式不可用。</li>
+        </ol>
+        <label for="helper-code">书签代码（可长按全选复制）</label>
+        <textarea id="helper-code" rows="2" readonly spellcheck="false"></textarea>
+        <div class="actions"><button id="copy-helper" class="secondary" type="button">复制书签代码</button><a id="official-video" class="secondary button-link" target="_blank" rel="noopener noreferrer">打开官方视频</a></div>
+        <label for="browser-data">浏览器辅助数据</label>
+        <textarea id="browser-data" rows="3" maxlength="20000" placeholder="粘贴书签弹窗生成的完整 JSON…" spellcheck="false"></textarea>
+        <button id="import-browser" class="secondary" type="button">导入播放地址</button>
+      </details>
+      <div id="progress-wrap" hidden><progress id="progress" max="100" aria-label="下载进度"></progress><div id="progress-text" class="progress-text"></div></div>
+      <p id="filename" class="filename" hidden></p>
+      <div class="actions">
+        <button id="download" class="primary" type="button" hidden>下载视频</button>
+        <button id="cancel" class="secondary" type="button" hidden>取消任务</button>
+        <a id="save" class="secondary button-link" hidden>另存一份到浏览器</a>
+        <button id="next" class="secondary" type="button" hidden>下载下一个</button>
+      </div>
+    </section>
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <section class="storage"><div class="storage-icon" aria-hidden="true">↓</div><div class="storage-content">
+      <h2>文件保存位置</h2><p id="output-dir">正在连接本机服务…</p>
+      <label for="output-path">自定义保存文件夹（完整路径）</label>
+      <input id="output-path" type="text" maxlength="4096" placeholder="例如 D:\Videos\Douyin" spellcheck="false" autocomplete="off" disabled>
+      <button id="save-path" class="secondary" type="button" disabled>保存路径</button>
+      <p id="path-message" class="hint" role="status" aria-live="polite"></p>
+      <p class="hint">保存后立即用于之后的下载，并记住设置；已有文件不会移动。文件夹不存在时自动创建，任务处理中不能修改。</p>
+      <p class="hint">Windows 示例：D:\Videos\Douyin；安卓示例：/storage/emulated/0/Download/Douyin（需允许 Termux 存储访问）。此处设置的是本机服务保存目录，不是浏览器“另存一份”的位置。</p>
+    </div></section>
+    <footer>仅下载你有权保存的公开视频，请尊重作者版权和平台规则。<br>不支持私密、付费、直播或图文作品，不保证所有公开视频都能解析。</footer>
+  </main>
+</body>
+</html>
