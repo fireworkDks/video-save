@@ -80,6 +80,11 @@ class AndroidPackageTests(unittest.TestCase):
         self.assertIn("找不到原视频文件", source)
         self.assertIn("文件访问权限已失效", source)
 
+    def test_download_filename_uses_unicode_safe_builder(self):
+        source = (ROOT / "android/src/com/local/douyindownloader/MainActivity.java").read_text(encoding="utf-8")
+        self.assertIn('FileNames.video(selected.getString("title"), selected.getString("video_id"), System.currentTimeMillis())', source)
+        self.assertNotIn("title.substring(0, 35)", source)
+
     def test_palette_contrast_and_icon_resources(self):
         colors = {color.get("name"): color.text for color in ElementTree.parse(ROOT / "android/res/values/colors.xml").getroot()}
 

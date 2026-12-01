@@ -1,6 +1,6 @@
 # 视频留存 · Android
 
-首个公开版本 **1.0.0**。这是独立原生应用，不是 localhost 网页壳，不需要 Termux、Python、Node.js 或电脑服务。公开前试开发记录已归并到 [更新记录](../CHANGELOG.md)。
+当前版本 **1.0.1**，首个公开版本为 1.0.0。这是独立原生应用，不是 localhost 网页壳，不需要 Termux、Python、Node.js 或电脑服务。公开前试开发记录已归并到 [更新记录](../CHANGELOG.md)。
 
 ## 安装与使用
 
@@ -52,6 +52,6 @@ $env:ANDROID_SDK_ROOT = 'C:\path\to\Android\Sdk'
 
 默认首次构建在 `.android-signing/` 生成本地签名，以后复用；已有稳定密钥不要替换。**请私下备份整个签名目录，不上传仓库或 Release。** 自行构建与维护者版本通常签名不同，不能直接覆盖。
 
-对外版本从 1.0.0 开始，内部 versionCode 为 8，高于公开前测试包。旧版使用相同包名与密钥时可覆盖安装；CI 每次使用临时密钥，不能保证覆盖任何先前版本。
+对外版本从 1.0.0 开始，当前 1.0.1 内部 versionCode 为 9，高于公开前测试包。旧版使用相同包名与密钥时可覆盖安装；CI 每次使用临时密钥，不能保证覆盖任何先前版本。
 
 自动检查：`./android/test.ps1`、`npm test`、`python -m unittest discover -s tests -v`。浏览器受控页面检查为 `npm run test:browser`；手动真实网络检查为 `npm run test:live`，不是 Android 真机验证。

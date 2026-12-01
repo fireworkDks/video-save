@@ -410,7 +410,7 @@ public class MainActivity extends Activity {
         Button copyDiagnostics = button("复制任务诊断", taskCard);
         copyDiagnostics.setOnClickListener(view -> {
             android.content.pm.PackageInfo provider = WebView.getCurrentWebViewPackage();
-            StringBuilder report = new StringBuilder("视频留存 1.0.0\nAndroid ").append(android.os.Build.VERSION.RELEASE)
+            StringBuilder report = new StringBuilder("视频留存 1.0.1\nAndroid ").append(android.os.Build.VERSION.RELEASE)
                 .append("\nWebView ").append(provider == null ? "未知" : provider.versionName)
                 .append("\n").append(queue.summary());
             for (BatchQueue.Item item : queue.items()) report.append("\n\n").append(item.status).append(" · ").append(item.detail.replaceAll("https?://\\S+", "[媒体地址已隐藏]")).append("\n").append(item.link);
@@ -438,7 +438,7 @@ public class MainActivity extends Activity {
                     });
                 }).setNegativeButton("取消", null).show();
         });
-        settingsPanel.addView(caption("视频留存 1.0.0\n仅支持抖音公开视频 · 无广告 · 无第三方解析服务", 12));
+        settingsPanel.addView(caption("视频留存 1.0.1\n仅支持抖音公开视频 · 无广告 · 无第三方解析服务", 12));
         updateFolder();
         restoreQueue();
         restoreHistory();
@@ -1403,9 +1403,7 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             Uri target = null;
             try {
-                String title = selected.getString("title").replaceAll("[<>:\"/\\\\|?*\\p{Cntrl}]", "_");
-                if (title.length() > 35) title = title.substring(0, 35);
-                String name = title + "_" + selected.getString("video_id") + "_" + System.currentTimeMillis() + ".mp4";
+                String name = FileNames.video(selected.getString("title"), selected.getString("video_id"), System.currentTimeMillis());
                 target = createTarget(name, tree);
                 JSONArray urls = selected.getJSONArray("urls");
                 Exception last = null;
