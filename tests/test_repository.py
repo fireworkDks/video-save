@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -37,7 +38,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_nested_sensitive_source_is_not_packaged(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             for name in release.ROOT_FILES:
                 (root / name).write_text("fixture", encoding="utf-8")
             for folder in release.SOURCE_DIRS:
@@ -49,6 +50,36 @@ class RepositoryTests(unittest.TestCase):
             self.assertIn("android/example.java", paths)
             self.assertNotIn("android/password.txt", paths)
             self.assertNotIn("android/settings.json", paths)
+
+    def test_source_paths_use_resolved_root(self):
+        root = ROOT.resolve()
+        alias = root / "android" / ".."
+        files = release.source_files(alias)
+        self.assertTrue(files)
+        paths = [path.relative_to(root).as_posix() for path in files]
+        self.assertIn(".editorconfig", paths)
+        self.assertIn("android/AndroidManifest.xml", paths)
+        self.assertTrue(all(path.is_absolute() for path in files))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows short-path regression")
+    def test_source_paths_accept_windows_short_alias(self):
+        import ctypes
+        from ctypes import wintypes
+
+        get_short_path = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+        get_short_path.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+        get_short_path.restype = wintypes.DWORD
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = get_short_path(str(ROOT), buffer, len(buffer))
+        self.assertGreater(length, 0)
+        self.assertLess(length, len(buffer))
+        alias = Path(buffer.value)
+        if str(alias).casefold() == str(ROOT).casefold():
+            self.skipTest("8.3 short names are not available on this filesystem")
+        root = alias.resolve()
+        paths = [path.relative_to(root).as_posix() for path in release.source_files(alias)]
+        self.assertIn(".editorconfig", paths)
+        self.assertIn("android/AndroidManifest.xml", paths)
 
     def test_no_personal_defaults_in_toolchain(self):
         for filename in ("build.ps1", "test.ps1", "toolchain.ps1"):
@@ -77,7 +108,7 @@ class RepositoryTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git"), "Git is optional for an extracted source archive")
     def test_tracked_personal_config_blocks_release(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             subprocess.run(["git", "init", "--quiet", str(root)], check=True, capture_output=True)
             (root / "settings.json").write_text("{}", encoding="utf-8")
             subprocess.run(["git", "add", "settings.json"], cwd=root, check=True, capture_output=True)

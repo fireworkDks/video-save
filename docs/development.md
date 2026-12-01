@@ -49,6 +49,8 @@ CI 中 Python 3.9/3.12 使用固定的 `ubuntu-22.04` 镜像，避免 `ubuntu-la
 
 Android CI 使用 GitHub Windows 托管构建机预装的 SDK，不再运行第三方 `setup-android` 的下载与许可证初始化流程。工作流统一 `ANDROID_HOME` 和 `ANDROID_SDK_ROOT`，已有 Platform 35 / Build Tools 35.0.0 时直接构建；缺失时调用预装的 sdkmanager，检查退出码并核验所需文件。不会自动接受新的许可；如果构建机缺少所需许可，安装失败并保留日志。本地测试无法代替 GitHub 托管构建机的实际运行验证。
 
+源码白名单 `source_files(root)` 返回规范化绝对路径。调用方计算相对路径时也须先对根目录执行 `resolve()`；Windows runner 的临时目录可能以 `RUNNER~1` 短路径呈现，不能直接与规范化后的长路径做字面相对路径比较。相关回归保留敏感文件排除断言，不通过跳过安全测试规避错误。
+
 ```powershell
 python -m unittest discover -s tests -v
 npm test
