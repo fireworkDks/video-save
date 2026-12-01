@@ -42,10 +42,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: android-actions/setup-android@v3
-      - name: Install Android tools
+      - name: Use preinstalled Android SDK
         shell: pwsh
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (-not $sdk -or -not (Test-Path -LiteralPath $sdk)) {
+            throw 'The Windows runner has no preinstalled Android SDK.'
+          }
+          "ANDROID_HOME=$sdk" >> $env:GITHUB_ENV
+          "ANDROID_SDK_ROOT=$sdk" >> $env:GITHUB_ENV
+          $required = @(
+            (Join-Path $sdk 'platforms\android-35\android.jar'),
+            (Join-Path $sdk 'build-tools\35.0.0\aapt2.exe'),
+            (Join-Path $sdk 'build-tools\35.0.0\zipalign.exe'),
+            (Join-Path $sdk 'build-tools\35.0.0\lib\d8.jar'),
+            (Join-Path $sdk 'build-tools\35.0.0\lib\apksigner.jar')
+          )
+          $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_) })
+          if ($missing.Count -gt 0) {
+            $manager = Join-Path $sdk 'cmdline-tools\latest\bin\sdkmanager.bat'
+            if (-not (Test-Path -LiteralPath $manager)) { throw "Missing SDK manager: $manager" }
+            & $manager "--sdk_root=$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+            if ($LASTEXITCODE -ne 0) { throw "Android SDK installation failed (exit $LASTEXITCODE). Check the SDK log and runner licenses." }
+          }
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file)) { throw "Missing Android build prerequisite: $file" }
+          }
+          Write-Host 'Android Platform 35 and Build Tools 35.0.0 are ready.'
       - name: Java model tests
         shell: pwsh
         run: ./android/test.ps1

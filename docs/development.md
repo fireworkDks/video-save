@@ -47,6 +47,8 @@ SDK 查找顺序：显式参数、`ANDROID_SDK_ROOT`、`ANDROID_HOME`，最后�
 
 CI 中 Python 3.9/3.12 使用固定的 `ubuntu-22.04` 镜像，避免 `ubuntu-latest` 升级到不提供 Python 3.9 的系统。一组矩阵失败时不自动取消另一组。Action 的运行时弃用警告与作业失败原因需分开判断；Android 失败应查看其具体红色步骤日志。
 
+Android CI 使用 GitHub Windows 托管构建机预装的 SDK，不再运行第三方 `setup-android` 的下载与许可证初始化流程。工作流统一 `ANDROID_HOME` 和 `ANDROID_SDK_ROOT`，已有 Platform 35 / Build Tools 35.0.0 时直接构建；缺失时调用预装的 sdkmanager，检查退出码并核验所需文件。不会自动接受新的许可；如果构建机缺少所需许可，安装失败并保留日志。本地测试无法代替 GitHub 托管构建机的实际运行验证。
+
 ```powershell
 python -m unittest discover -s tests -v
 npm test

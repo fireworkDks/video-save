@@ -64,6 +64,16 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("python: ['3.9', '3.12']", workflow)
         self.assertIn("actions/setup-java@v5", workflow)
 
+    def test_ci_uses_preinstalled_android_sdk(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertNotIn("uses: android-actions/setup-android", workflow)
+        self.assertIn("name: Use preinstalled Android SDK", workflow)
+        self.assertIn('"ANDROID_SDK_ROOT=$sdk" >> $env:GITHUB_ENV', workflow)
+        self.assertIn("if ($missing.Count -gt 0)", workflow)
+        self.assertIn("if ($LASTEXITCODE -ne 0)", workflow)
+        for component in ("android.jar", "aapt2.exe", "zipalign.exe", "d8.jar", "apksigner.jar"):
+            self.assertIn(component, workflow)
+
     @unittest.skipUnless(shutil.which("git"), "Git is optional for an extracted source archive")
     def test_tracked_personal_config_blocks_release(self):
         with tempfile.TemporaryDirectory() as directory:
