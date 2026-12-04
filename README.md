@@ -12,6 +12,16 @@
 - 本地封面、任务状态、实际分辨率与下载历史；保留最近 500 条历史记录。
 - 优先选择官方页面已提供的较高画质播放源，不二次压缩；**不保证所有作品高清或无水印**，不消除作者画面水印。
 
+## Android 界面预览
+
+点击任意截图查看原图。
+
+| 首页 | 下载面板 |
+| :---: | :---: |
+| <a href="docs/screenshots/android-home.jpg"><img src="docs/screenshots/android-home.jpg" alt="视频留存首页：粘贴链接、保存设置、最近视频和下载记录" width="280"></a> | <a href="docs/screenshots/android-download.jpg"><img src="docs/screenshots/android-download.jpg" alt="下载面板：粘贴分享文字或多个链接，预览保存位置" width="280"></a> |
+| **保存与设置** | **下载任务与历史** |
+| <a href="docs/screenshots/android-settings.jpg"><img src="docs/screenshots/android-settings.jpg" alt="保存与设置：自定义保存文件夹、重置播放会话和关于与更新" width="280"></a> | <a href="docs/screenshots/android-history.jpg"><img src="docs/screenshots/android-history.jpg" alt="下载任务与历史：筛选和搜索记录，查看本地视频封面" width="280"></a> |
+
 ## 选择版本
 
 | 版本 | 环境 | 使用方式 |
