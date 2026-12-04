@@ -35,6 +35,7 @@ CI 仅做离线单元/结构检查与 Windows APK 构建，不连接真实抖音
 - [ ] 默认和自定义目录可写；撤销目录授权、删除/移动文件后打开与分享有明确提示。
 - [ ] 历史封面、全部/失败筛选、删除记录、清空记录、重新下载均符合预期；不误删视频。
 - [ ] 手机/平板竖屏、横屏、大字体、输入键盘与底部系统栏无遮挡。
+- [ ] 关于页显示正确版本；检查更新可手动触发和关闭自动检查；发现新版后只经用户确认打开 GitHub。
 - [ ] 验证提示不自动破解；不承诺平台没有提供的清晰度或无水印内容。
 
 ## 创建正式 Release
@@ -59,8 +60,12 @@ Actions 当前使用一次性签名，不能把截图中的 `android-ci-test-apk
 
 ### 每次正式发布
 
-1. 更新 Manifest versionCode（递增）和 versionName，同步 npm 元数据、展示文本与 CHANGELOG。
+1. 更新 Manifest versionCode（递增）和 versionName，同步 npm 元数据与 CHANGELOG。应用内版本自动读取安装包元数据。
 2. 使用保密的稳定发布密钥构建，执行 apksigner verify，记录证书指纹与 SHA-256。
 3. 将 APK、源码 ZIP、SHA-256 放到 GitHub Release 资产，而不是提交到源码目录。
 4. 说明验证过的设备/系统、已知限制、升级方式与签名变化；没有验证的项目如实标注。
 5. 公开前人工检查源码包内容、Release 描述和截图，确保无个人资料、Cookie、媒体签名或第三方视频样本。
+
+### 让应用发现更新
+
+从 1.0.3 开始，应用使用 [公开最新发布入口](https://github.com/fireworkDks/video-save/releases/latest) 检查正式版本，无需 GitHub API Token。发布比已安装版本更高的正式 Release 时，标签用 `v1.0.4` 或 `1.0.4`，附上同签名的 `video-save-android-v1.0.4.apk`，并确认它是最新正式发布。Draft、Pre-release、只有 Git 标签或 Actions 测试产物不会作为正式更新发给用户。若没有对应 APK，应用只引导打开发布页。

@@ -41,7 +41,7 @@ SDK 查找顺序：显式参数、`ANDROID_SDK_ROOT`、`ANDROID_HOME`，最后�
 
 `-SigningDirectory` 可指定已有签名目录，内含 `release.jks`（别名 `video-save`）和 `password.txt`。不指定时使用 `.android-signing/`，首次生成个人密钥。已有密钥但密码文件丢失时失败，不覆盖密钥。CI 使用临时目录中的一次性签名，不能覆盖正式发行版，也不会上传密钥。
 
-版本来源为 `android/AndroidManifest.xml`；发布时同步 `package.json`、`package-lock.json`、Activity 展示版本和文档。`python tools/check_release.py` 检查主要版本元数据。
+版本来源为 `android/AndroidManifest.xml`；发布时同步 `package.json`、`package-lock.json` 和文档。Android 展示和更新检查直接读取系统安装包版本。`python tools/check_release.py` 检查主要版本元数据。
 
 ## 测试层次
 
@@ -60,7 +60,7 @@ npm run check
 
 - Python：模拟解析/媒体响应、本机 API、文件写入和仓库规范检查。
 - JavaScript：直接执行实际打包的 `android/res/raw/player.js`，验证编号绑定、URL 限制及清晰度排序。
-- Java：解析生命周期、下载取消、批次和历史模型，以及文件名 Unicode 完整性、emoji 截断边界和 UTF-8 长度，不依赖 Android 运行时。
+- Java：解析生命周期、下载取消、批次和历史模型、Unicode 文件名，以及更新版本比较、请求节流与发布链接校验，不依赖 Android 运行时。
 - 构建后 Python 测试另外验证 APK 结构和实际打包脚本一致性。
 - `npm run test:browser`：受控页面的桌面浏览器回归，先安装本机浏览器；不是 Android UI 测试。
 - `npm run test:live`：会连接平台和下载部分真实媒体，仅手动执行，不在 CI 中运行。只使用有权下载的公开视频；失败可能来自平台限制，不要添加绕过策略。

@@ -40,7 +40,9 @@ class AndroidPackageTests(unittest.TestCase):
         self.assertIn("parseSession.bind(task, resolved)", source)
         self.assertIn("!parseSession.isActive(task)", source)
         self.assertIn("handler.postDelayed(() -> failParse(task", source)
-        self.assertIn("parsedInput.equals(input.getText().toString())", source)
+        self.assertIn("parse(item.link)", source)
+        self.assertIn("parseSession.finish(task, expectedId)", source)
+        self.assertIn("queue.downloading(expectedId, title)", source)
         self.assertIn("onNewIntent(Intent intent)", source)
         self.assertNotIn("browserExpanded", source)
         self.assertIn("transferSession.owns(task)", source)
@@ -68,14 +70,14 @@ class AndroidPackageTests(unittest.TestCase):
             vector = ElementTree.parse(ROOT / f"android/res/drawable/{icon}.xml").getroot()
             self.assertEqual(vector.tag, "vector")
             self.assertIn(f"R.drawable.{icon}", source)
-        for expected in ("updateInputPreview()", "linkPreview.setText(hint)", "getConfiguration().screenWidthDp < 600", "dp(720)", "showSettings()", "styleSheet(tasksDialog, true)", "onConfigurationChanged", "inputFolder.setText", "hasFailures ? View.VISIBLE : View.GONE"):
+        for expected in ("updateInputPreview()", "linkPreview.setText(hint)", "getConfiguration().screenWidthDp < 600", "dp(720)", "showSettings()", "styleSheet(tasksDialog, true)", "onConfigurationChanged", "inputFolder.setText", "queue.hasFailures()"):
             self.assertIn(expected, source)
         self.assertNotIn("settingsPanel.setVisibility", source)
         self.assertIn("SOFT_INPUT_STATE_ALWAYS_HIDDEN", source)
 
     def test_history_and_file_access_guards(self):
         source = (ROOT / "android/src/com/local/douyindownloader/MainActivity.java").read_text(encoding="utf-8")
-        for expected in ("showItemActions(item)", "openSavedFile(savedUri", "openFileDescriptor(uri, \"r\")", "java.io.FileNotFoundException", "catch (SecurityException", "Intent.ACTION_SEND", "ClipData.newRawUri", "history.archive(queue.items())", "restoreHistory()", "persistHistory()", "getScaledFrameAtTime", "METADATA_KEY_VIDEO_WIDTH", "failuresOnly", "loadVisibleThumbnails"):
+        for expected in ("showItemActions(item)", "openSavedFile(savedUri", "openFileDescriptor(uri, \"r\")", "java.io.FileNotFoundException", "catch (SecurityException", "Intent.ACTION_SEND", "ClipData.newRawUri", "history.archive(queue.items())", "restoreHistory()", "persistHistory()", "getScaledFrameAtTime", "METADATA_KEY_VIDEO_WIDTH", "TaskFilter.FAILED", "loadVisibleThumbnails"):
             self.assertIn(expected, source)
         self.assertIn("找不到原视频文件", source)
         self.assertIn("文件访问权限已失效", source)
@@ -84,6 +86,13 @@ class AndroidPackageTests(unittest.TestCase):
         source = (ROOT / "android/src/com/local/douyindownloader/MainActivity.java").read_text(encoding="utf-8")
         self.assertIn('FileNames.video(selected.getString("title"), selected.getString("video_id"), System.currentTimeMillis())', source)
         self.assertNotIn("title.substring(0, 35)", source)
+
+    def test_update_checks_do_not_add_install_permissions(self):
+        source = (ROOT / "android/src/com/local/douyindownloader/MainActivity.java").read_text(encoding="utf-8")
+        root = ElementTree.parse(ROOT / "android/AndroidManifest.xml").getroot()
+        self.assertNotIn("android.permission.REQUEST_INSTALL_PACKAGES", [item.get(ANDROID + "name") for item in root.findall("uses-permission")])
+        for expected in ("checkForUpdates(false)", "checkForUpdates(true)", "ReleaseUpdates.check(appVersion)", "openProjectLink(release.apk)"):
+            self.assertIn(expected, source)
 
     def test_palette_contrast_and_icon_resources(self):
         colors = {color.get("name"): color.text for color in ElementTree.parse(ROOT / "android/res/values/colors.xml").getroot()}

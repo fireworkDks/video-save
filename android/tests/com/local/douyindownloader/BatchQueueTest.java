@@ -119,6 +119,31 @@ public final class BatchQueueTest {
         check(individually.downloading(firstId, "new"), "fresh batch has no stale completed ID");
         individually.finish("done", "saved", "content://new");
         check(!individually.cancelWaiting(individually.items().get(0)), "completed item cannot be cancelled");
+
+        BatchQueue selective = new BatchQueue();
+        selective.start(Arrays.asList(first, second, "https://v.douyin.com/ABC/"));
+        BatchQueue.Item savedItem = selective.next();
+        selective.downloading(firstId, "saved");
+        selective.finish("done", "saved", "content://saved");
+        BatchQueue.Item failedItem = selective.next();
+        selective.finish("error", "network", null);
+        BatchQueue.Item stoppedItem = selective.next();
+        selective.finish("cancelled", "stopped", null);
+        selective.next();
+        check(selective.hasFailures(), "retry availability includes failed and stopped items");
+        check(!selective.retry(savedItem), "single retry cannot overwrite saved item");
+        check(!selective.retry(new BatchQueue.Item(failedItem.link)), "only retry a current-batch item in place");
+        check(selective.retry(stoppedItem), "retry selected stopped item");
+        check(!selective.retry(failedItem), "cannot retry another item while running");
+        check(selective.next() == stoppedItem, "single retry skips earlier failure");
+        check(failedItem.status.equals("error") && failedItem.detail.equals("network"), "unselected failure retains diagnostics");
+        check(savedItem.status.equals("done") && savedItem.fileUri.equals("content://saved"), "existing success remains playable");
+        check(!selective.downloading(firstId, "duplicate"), "retry still skips a previously saved ID");
+        check(selective.next() == null && selective.hasFailures(), "single retry ends without touching other failures");
+        check(selective.retry(failedItem) && selective.next() == failedItem, "remaining failure can be retried later");
+        check(selective.downloading(secondId, "recovered"), "remaining work can finish normally");
+        selective.finish("done", "saved", "content://recovered");
+        check(selective.next() == null && !selective.hasFailures(), "no retry action once all failures are resolved");
         System.out.println("ShareLinks + BatchQueue: " + assertions + " assertions passed");
     }
 }

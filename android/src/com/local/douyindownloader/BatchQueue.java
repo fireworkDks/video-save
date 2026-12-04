@@ -19,6 +19,7 @@ final class BatchQueue {
         String location;
         String quality;
         Item(String link) { this.link = link; }
+        boolean canRetry() { return status.equals("error") || status.equals("cancelled"); }
     }
 
     private final List<Item> items = new ArrayList<>();
@@ -95,9 +96,18 @@ final class BatchQueue {
     }
 
     boolean retryFailures() {
+        return retry(null);
+    }
+
+    boolean hasFailures() {
+        for (Item item : items) if (item.canRetry()) return true;
+        return false;
+    }
+
+    boolean retry(Item selected) {
         if (running || current != null) return false;
         boolean found = false;
-        for (Item item : items) if (item.status.equals("error") || item.status.equals("cancelled")) {
+        for (Item item : items) if ((selected == null || selected == item) && item.canRetry()) {
             item.status = "waiting";
             item.detail = "等待重新识别";
             item.fileUri = null;

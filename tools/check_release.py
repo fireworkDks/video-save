@@ -1,5 +1,4 @@
 import json
-import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
@@ -60,9 +59,8 @@ def check_metadata(root: Path) -> None:
     if package.get("license") != "MIT" or not (root / "LICENSE").read_text(encoding="utf-8").startswith("MIT License"):
         raise ValueError("License metadata does not match")
     activity = (root / "android/src/com/local/douyindownloader/MainActivity.java").read_text(encoding="utf-8")
-    displayed = re.findall(r"视频留存 (\d+\.\d+\.\d+)", activity)
-    if not displayed or any(value != version for value in displayed):
-        raise ValueError("Android displayed versions must match the manifest")
+    if "getPackageInfo(getPackageName(), 0).versionName" not in activity:
+        raise ValueError("Android must read the installed version from package metadata")
     if b"\r\n" in (root / "start-android.sh").read_bytes():
         raise ValueError("start-android.sh must use LF line endings")
 

@@ -20,7 +20,7 @@
 | 本地网页 | Python 3.9+、Node.js 20+、Edge/Chrome/Chromium | 启动本机服务，浏览器处理单条链接 |
 | iOS | 暂不支持 | 没有 iOS 安装包 |
 
-当前版本：**1.0.1**，首个公开版本为 1.0.0，见 [更新记录](CHANGELOG.md)。公开前的试开发版本已合并整理，Git 提交历史保留。源码仓库不包含 APK、SDK、下载视频或签名密钥。
+当前版本：**1.0.3**，首个公开版本为 1.0.0，见 [更新记录](CHANGELOG.md)。Android 应用可在「保存设置 → 关于与更新」检查 [GitHub 正式发布](https://github.com/fireworkDks/video-save/releases)。源码仓库不包含 APK、SDK、下载视频或签名密钥。
 
 下载安装包请查看 [GitHub Releases](https://github.com/fireworkDks/video-save/releases)；若尚未发布、或仓库仍为私有，下载页可能没有可访问的安装包。首次发布方法见 [Release 指南](docs/releasing.md)，不要将 Actions 的临时签名测试包当作正式更新包。
 

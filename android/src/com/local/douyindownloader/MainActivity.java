@@ -50,6 +50,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -62,6 +63,7 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService thumbnailExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private final java.util.Map<ImageView, String> thumbnailViews = new java.util.IdentityHashMap<>();
     private final java.util.Set<String> pendingThumbnails = new java.util.HashSet<>();
     private final LruCache<String, Bitmap> thumbnails = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
@@ -71,11 +73,11 @@ public class MainActivity extends Activity {
     private TextView message;
     private TextView folderLabel;
     private Button parseButton;
-    private Button saveButton;
     private Button cancelButton;
     private Button folderButton;
     private Button defaultButton;
     private Button retryButton;
+    private Button officialPageButton;
     private Button pasteButton;
     private Button clearButton;
     private LinearLayout tasksList;
@@ -90,15 +92,19 @@ public class MainActivity extends Activity {
     private AlertDialog inputDialog;
     private AlertDialog tasksDialog;
     private AlertDialog settingsDialog;
+    private AlertDialog aboutDialog;
     private AlertDialog itemDialog;
     private Button allTab;
+    private Button savedTab;
     private Button failedTab;
-    private boolean failuresOnly;
+    private EditText taskSearch;
+    private ScrollView taskScroll;
+    private TaskFilter taskFilter = TaskFilter.ALL;
+    private int historyLimit = 25;
     private final DownloadHistory history = new DownloadHistory();
     private final java.util.Map<BatchQueue.Item, ProgressBar> itemProgress = new java.util.IdentityHashMap<>();
     private final java.util.Map<BatchQueue.Item, TextView> itemSizes = new java.util.IdentityHashMap<>();
     private LinearLayout taskCard;
-    private boolean loadingQueueInput;
     private int queueGeneration;
     private final BatchQueue queue = new BatchQueue();
     private ProgressBar progress;
@@ -114,9 +120,15 @@ public class MainActivity extends Activity {
     private String parseDiagnostic = "页面加载中";
     private String pageError;
     private String desktopAgent;
-    private String parsedInput;
-    private JSONObject video;
     private Uri savedUri;
+    private String appVersion;
+    private Button updateNotice;
+    private Button checkUpdateButton;
+    private Button availableUpdateButton;
+    private TextView updateStatus;
+    private ReleaseUpdates.Release availableUpdate;
+    private boolean checkingUpdate;
+    private String updateMessage;
     private volatile HttpURLConnection activeConnection;
     private static final int PICK_FOLDER = 10;
     private static final int BACKGROUND = 0xfff6f7f9;
@@ -137,6 +149,12 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         settings = getSharedPreferences("settings", MODE_PRIVATE);
+        try {
+            String installed = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            appVersion = installed == null ? "未知" : installed;
+        }
+        catch (android.content.pm.PackageManager.NameNotFoundException error) { appVersion = "未知"; }
+        availableUpdate = ReleaseUpdates.newerRelease(appVersion, settings.getString("update_tag", ""), settings.getBoolean("update_apk", false));
         Matcher chromeVersion = Pattern.compile("Chrome/([0-9.]+)").matcher(WebSettings.getDefaultUserAgent(this));
         desktopAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + (chromeVersion.find() ? chromeVersion.group(1) : "131.0.0.0") + " Safari/537.36";
         getWindow().setStatusBarColor(BACKGROUND);
@@ -184,7 +202,6 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         brand.addView(title);
         layout.addView(brand);
-        layout.addView(caption("把喜欢的视频，好好留在本地", 14));
         LinearLayout hero = panel(layout, 0xff2c5365);
         hero.setPadding(dp(24), dp(22), dp(24), dp(22));
         GradientDrawable heroBackground = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xff385b79, 0xff337b79});
@@ -201,20 +218,26 @@ public class MainActivity extends Activity {
         heroIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         heroTop.addView(heroIcon, new LinearLayout.LayoutParams(dp(34), dp(34)));
         hero.addView(heroTop);
-        TextView heroTitle = text("喜欢，就留存。", 30);
+        TextView heroTitle = text("下载抖音视频", 28);
         heroTitle.setTypeface(null, Typeface.BOLD);
         heroTitle.setTextColor(Color.WHITE);
         hero.addView(heroTitle);
-        TextView heroHint = text("复制分享链接，单条、批量都简单。", 14);
+        TextView heroHint = text("支持整段分享文字，多个链接可一起下载。", 14);
         heroHint.setTextColor(0xffe1efef);
         hero.addView(heroHint);
-        hero.setContentDescription("开始下载，打开链接输入面板");
-        hero.setOnClickListener(view -> showDownloadPanel());
-        heroAction = button("粘贴链接，开始下载", hero);
+        heroAction = button("粘贴链接", hero);
         heroAction.setBackgroundTintList(null);
         heroAction.setBackground(touchBackground(0xfff6f0e5, 0xfff6f0e5));
         heroAction.setTextColor(0xff314f68);
-        heroAction.setOnClickListener(view -> showDownloadPanel());
+        heroAction.setOnClickListener(view -> {
+            if (!busy && !queue.running() && input.length() == 0) pasteClipboard(false);
+            showDownloadPanel();
+        });
+        updateNotice = button("", layout);
+        toneButton(updateNotice, BLUE, PALE_BLUE);
+        buttonIcon(updateNotice, R.drawable.ic_refresh);
+        updateNotice.setOnClickListener(view -> showAbout());
+        refreshUpdateUi();
 
         TextView quickHeading = text("快捷入口", 16);
         quickHeading.setTypeface(null, Typeface.BOLD);
@@ -234,14 +257,6 @@ public class MainActivity extends Activity {
         overview.addView(homeSummary);
         overview.setOnClickListener(view -> showTasks());
         overviewHeading.setOnClickListener(view -> showTasks());
-        LinearLayout guide = panel(layout, Color.WHITE);
-        TextView guideTitle = text("三步，保存到本地", 16);
-        guideTitle.setTypeface(null, Typeface.BOLD);
-        guide.addView(guideTitle);
-        guideStep(guide, "01", "复制分享链接", BLUE, PALE_BLUE);
-        guideStep(guide, "02", "回到这里粘贴", PLUM, PALE_PLUM);
-        guideStep(guide, "03", "自动保存到所选文件夹", ACCENT, PALE_TEAL);
-        guide.addView(caption("也可在抖音分享面板中，直接选择“视频留存”。", 12));
 
         downloadPanel = new LinearLayout(this);
         downloadPanel.setOrientation(LinearLayout.VERTICAL);
@@ -250,8 +265,7 @@ public class MainActivity extends Activity {
         TextView inputTitle = iconHeading("下载面板", R.drawable.ic_link, BLUE, 24);
         inputTitle.setTypeface(null, Typeface.BOLD);
         downloadPanel.addView(inputTitle);
-        downloadPanel.addView(caption("单条或批量，直接粘贴整段分享文字。\n自动去重 · 每批最多 20 条", 13));
-        downloadPanel.addView(caption("优先选择官方页面可用的高清播放源，不二次压缩。\n不保证所有作品无水印，也不处理作者自带水印。", 12));
+        downloadPanel.addView(caption("支持整段分享文字 · 自动去重 · 每批最多 20 条", 13));
         input = new EditText(this);
         input.setTextColor(INK);
         input.setTextSize(16);
@@ -271,17 +285,8 @@ public class MainActivity extends Activity {
         LinearLayout inputActions = new LinearLayout(this);
         inputActions.setOrientation(LinearLayout.HORIZONTAL);
         downloadPanel.addView(inputActions, full());
-        pasteButton = button("粘贴 / 追加", inputActions);
-        pasteButton.setOnClickListener(view -> {
-            if (busy) return;
-            ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            ClipData clip = clipboard.getPrimaryClip();
-            if (clip != null && clip.getItemCount() > 0) {
-                CharSequence copied = clip.getItemAt(0).coerceToText(this);
-                if (copied != null) input.append((input.length() > 0 ? "\n" : "") + copied);
-                else toast("剪贴板中没有可粘贴的文字");
-            } else toast("剪贴板为空，请先在抖音复制分享链接");
-        });
+        pasteButton = button("粘贴链接", inputActions);
+        pasteButton.setOnClickListener(view -> pasteClipboard(true));
         clearButton = button("清空", inputActions);
         LinearLayout.LayoutParams pasteWidth = new LinearLayout.LayoutParams(0, -2, 2);
         pasteWidth.setMargins(0, dp(6), dp(8), dp(4));
@@ -293,7 +298,7 @@ public class MainActivity extends Activity {
         toneButton(pasteButton, BLUE, PALE_BLUE);
         toneButton(clearButton, MUTED, 0xfff0f2f5);
         buttonIcon(pasteButton, R.drawable.ic_link);
-        parseButton = button("一键下载 / 批量下载", downloadPanel);
+        parseButton = button("开始下载", downloadPanel);
         primary(parseButton);
         parseButton.setOnClickListener(view -> startBatch());
         inputFolder = caption("", 12);
@@ -304,73 +309,83 @@ public class MainActivity extends Activity {
         taskCard.setOrientation(LinearLayout.VERTICAL);
         taskCard.setPadding(dp(18), dp(12), dp(18), dp(12));
         taskCard.setBackgroundColor(BACKGROUND);
+        LinearLayout taskHeader = new LinearLayout(this);
+        taskHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
         TextView taskHeading = iconHeading("下载任务与历史", R.drawable.ic_tasks, ACCENT, 22);
         taskHeading.setTypeface(null, Typeface.BOLD);
-        taskCard.addView(taskHeading);
+        taskHeader.addView(taskHeading, new LinearLayout.LayoutParams(0, -2, 1));
+        Button tools = button("更多", taskHeader);
+        tools.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        tools.setContentDescription("下载任务工具");
+        toneButton(tools, MUTED, Color.WHITE);
+        tools.setOnClickListener(view -> showTaskTools());
+        taskCard.addView(taskHeader);
         queueSummary = text("暂无任务", 13);
         taskCard.addView(queueSummary);
-        message = text("点击上方“开始下载”添加链接。首次识别可能需要几十秒。", 14);
+        message = text("", 13);
+        message.setVisibility(View.GONE);
+        message.setMaxLines(3);
+        message.setEllipsize(android.text.TextUtils.TruncateAt.END);
         taskCard.addView(message);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         progress.setVisibility(View.GONE);
         progress.setProgressTintList(ColorStateList.valueOf(BLUE));
         taskCard.addView(progress, full());
-        saveButton = button("下载视频", taskCard);
-        saveButton.setVisibility(View.GONE);
-        saveButton.setOnClickListener(view -> download());
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
-                if (!busy && !loadingQueueInput) {
-                    video = null;
-                    parsedInput = null;
-                    saveButton.setVisibility(View.GONE);
-                    progress.setVisibility(View.GONE);
-                }
-            }
-            @Override public void afterTextChanged(Editable text) { }
-        });
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { if (!loadingQueueInput) updateInputPreview(); }
-            @Override public void afterTextChanged(Editable text) { }
-        });
+        watchText(input, this::updateInputPreview);
         updateInputPreview();
-        cancelButton = button("停止全部任务", taskCard);
+        LinearLayout taskActions = new LinearLayout(this);
+        taskCard.addView(taskActions, full());
+        cancelButton = button("停止本批", taskActions);
+        cancelButton.setLayoutParams(taskControlWidth());
         cancelButton.setVisibility(View.GONE);
-        cancelButton.setOnClickListener(view -> cancel());
+        cancelButton.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle("停止本批任务？")
+            .setMessage("已保存的视频不受影响，未完成项可稍后重试。")
+            .setPositiveButton("停止全部", (dialog, which) -> { if (queue.running() || queue.current() != null) cancel(); })
+            .setNegativeButton("继续下载", null).show());
         danger(cancelButton);
-        retryButton = button("重试失败 / 未完成任务", taskCard);
+        officialPageButton = button("查看官方页面", taskActions);
+        officialPageButton.setLayoutParams(taskControlWidth());
+        officialPageButton.setVisibility(View.GONE);
+        toneButton(officialPageButton, BLUE, PALE_BLUE);
+        buttonIcon(officialPageButton, R.drawable.ic_browser);
+        officialPageButton.setOnClickListener(view -> {
+            if (browser == null) return;
+            if (tasksDialog != null) tasksDialog.dismiss();
+            browserContainer.setVisibility(View.VISIBLE);
+        });
+        retryButton = button("重试本批未完成项", taskCard);
         retryButton.setOnClickListener(view -> retryBatch());
         toneButton(retryButton, BLUE, PALE_BLUE);
         buttonIcon(retryButton, R.drawable.ic_refresh);
         LinearLayout tabs = new LinearLayout(this);
         taskCard.addView(tabs, full());
         allTab = button("全部", tabs);
-        failedTab = button("失败 / 已取消", tabs);
-        allTab.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        failedTab.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        allTab.setOnClickListener(view -> { failuresOnly = false; renderQueue(); });
-        failedTab.setOnClickListener(view -> { failuresOnly = true; renderQueue(); });
+        savedTab = button("已保存", tabs);
+        failedTab = button("待重试", tabs);
+        configureTaskTab(allTab, TaskFilter.ALL);
+        configureTaskTab(savedTab, TaskFilter.SAVED);
+        configureTaskTab(failedTab, TaskFilter.FAILED);
+        taskSearch = new EditText(this);
+        taskSearch.setSingleLine(true);
+        taskSearch.setTextSize(14);
+        taskSearch.setHint("搜索标题、链接或作品编号");
+        taskSearch.setTextColor(INK);
+        taskSearch.setHintTextColor(MUTED);
+        taskSearch.setBackground(rounded(Color.WHITE, 0xffd5dfe6));
+        taskSearch.setPadding(dp(14), dp(10), dp(14), dp(10));
+        taskSearch.setMinHeight(dp(48));
+        taskSearch.setFilters(new InputFilter[]{new InputFilter.LengthFilter(300)});
+        taskSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        taskCard.addView(taskSearch, full());
+        watchText(taskSearch, this::resetTaskList);
         tasksList = new LinearLayout(this);
         tasksList.setOrientation(LinearLayout.VERTICAL);
         taskCard.addView(tasksList, full());
-        Button openButton = button("打开最近保存的视频", taskCard);
-        openButton.setOnClickListener(view -> {
+        filesShortcut.setOnClickListener(view -> {
             if (savedUri == null) { toast("还没有已保存的视频，先添加一条链接吧"); return; }
             openSavedFile(savedUri, findFileItem(savedUri), false);
         });
-        Button clearHistory = button("清空已结束记录（保留视频文件）", taskCard);
-        clearHistory.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle("清空下载记录？")
-            .setMessage("只移除已结束的记录，不删除视频文件，也不会停止正在进行的任务。")
-            .setPositiveButton("清空记录", (dialog, which) -> {
-                for (BatchQueue.Item item : new ArrayList<>(queue.items())) queue.removeFinished(item);
-                history.clear();
-                savedUri = null;
-                renderQueue();
-            }).setNegativeButton("保留", null).show());
-        filesShortcut.setOnClickListener(view -> openButton.performClick());
         tasksShortcut.setOnClickListener(view -> showTasks());
         homeSummary.setOnClickListener(view -> showTasks());
 
@@ -397,26 +412,10 @@ public class MainActivity extends Activity {
         });
         settingsPanel.addView(text("选择专用子文件夹，不能授权存储根目录或 Download 根目录。不会移动已有文件。", 12));
         settingsPanel.addView(caption("高级选项", 12));
-        Button showBrowser = button("查看当前官方页面", taskCard);
         browserContainer = new LinearLayout(this);
         browserContainer.setOrientation(LinearLayout.VERTICAL);
         browserContainer.setVisibility(View.GONE);
         screen.addView(browserContainer, new LinearLayout.LayoutParams(-1, Math.min(dp(430), getResources().getDisplayMetrics().heightPixels / 2)));
-        showBrowser.setOnClickListener(view -> {
-            if (browser == null) { message.setText("识别开始后，官方页面会显示在首页下半部分。"); return; }
-            if (tasksDialog != null) tasksDialog.dismiss();
-            browserContainer.setVisibility(View.VISIBLE);
-        });
-        Button copyDiagnostics = button("复制任务诊断", taskCard);
-        copyDiagnostics.setOnClickListener(view -> {
-            android.content.pm.PackageInfo provider = WebView.getCurrentWebViewPackage();
-            StringBuilder report = new StringBuilder("视频留存 1.0.1\nAndroid ").append(android.os.Build.VERSION.RELEASE)
-                .append("\nWebView ").append(provider == null ? "未知" : provider.versionName)
-                .append("\n").append(queue.summary());
-            for (BatchQueue.Item item : queue.items()) report.append("\n\n").append(item.status).append(" · ").append(item.detail.replaceAll("https?://\\S+", "[媒体地址已隐藏]")).append("\n").append(item.link);
-            ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("任务诊断", report.toString()));
-            android.widget.Toast.makeText(this, "已复制任务状态与分享链接，不包含登录 Cookie 或媒体签名", android.widget.Toast.LENGTH_LONG).show();
-        });
         Button resetBrowser = button("重置播放会话", settingsPanel);
         settingsPanel.addView(caption("仅在持续识别失败时使用，不影响已有文件与目录授权。", 12));
         resetBrowser.setOnClickListener(view -> {
@@ -424,9 +423,6 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this).setMessage("将清除本应用内抖音页面的 Cookie 和网站存储，需要时须重新登录。不影响保存目录和已下载文件。")
                 .setPositiveButton("重置", (dialog, which) -> {
                     setBusy(true);
-                    video = null;
-                    parsedInput = null;
-                    saveButton.setVisibility(View.GONE);
                     destroyBrowser();
                     android.webkit.WebStorage.getInstance().deleteAllData();
                     CookieManager.getInstance().removeAllCookies(removed -> {
@@ -438,13 +434,19 @@ public class MainActivity extends Activity {
                     });
                 }).setNegativeButton("取消", null).show();
         });
-        settingsPanel.addView(caption("视频留存 1.0.1\n仅支持抖音公开视频 · 无广告 · 无第三方解析服务", 12));
+        Button about = button("关于与更新  ·  " + appVersion, settingsPanel);
+        toneButton(about, BLUE, PALE_BLUE);
+        buttonIcon(about, R.drawable.ic_browser);
+        about.setOnClickListener(view -> {
+            if (settingsDialog != null) settingsDialog.dismiss();
+            showAbout();
+        });
         updateFolder();
         restoreQueue();
         restoreHistory();
         renderQueue();
         acceptShare(getIntent());
-        layout.addView(caption("本机处理  ·  尊重原创\n仅保存你有权下载的视频，处理时请保持应用在前台。", 12));
+        layout.addView(caption("也可在抖音分享面板选择「视频留存」。\n仅保存你有权下载的视频，下载时请保持应用在前台。", 12));
     }
 
     private GradientDrawable rounded(int color, int stroke) {
@@ -472,23 +474,6 @@ public class MainActivity extends Activity {
         heading.setCompoundDrawablePadding(dp(10));
         heading.setTextColor(color);
         return heading;
-    }
-    private void guideStep(LinearLayout parent, String number, String title, int color, int surface) {
-        LinearLayout step = new LinearLayout(this);
-        step.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView badge = text(number, 12);
-        badge.setTextColor(color);
-        badge.setTypeface(null, Typeface.BOLD);
-        badge.setGravity(android.view.Gravity.CENTER);
-        badge.setBackground(rounded(surface, surface));
-        step.addView(badge, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        TextView label = caption(title, 13);
-        LinearLayout.LayoutParams labelWidth = new LinearLayout.LayoutParams(0, -2, 1);
-        labelWidth.setMargins(dp(12), 0, 0, 0);
-        step.addView(label, labelWidth);
-        LinearLayout.LayoutParams spacing = full();
-        spacing.setMargins(0, dp(6), 0, dp(3));
-        parent.addView(step, spacing);
     }
     private int statusColor(String status) {
         switch (status) {
@@ -522,8 +507,33 @@ public class MainActivity extends Activity {
     private void danger(Button button) {
         toneButton(button, RED, 0xfffbefed);
     }
+    private void watchText(EditText field, Runnable action) {
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { action.run(); }
+            @Override public void afterTextChanged(Editable text) { }
+        });
+    }
+    private void pasteClipboard(boolean notify) {
+        if (busy || queue.running()) return;
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        ClipData clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0 || clip.getItemAt(0).getText() == null) {
+            if (notify) toast("请先复制抖音分享文字或链接");
+            return;
+        }
+        try {
+            List<String> links = ShareLinks.extract(clip.getItemAt(0).getText().toString());
+            String draft = input.getText().toString().trim();
+            String combined = (draft.isEmpty() ? "" : draft + "\n") + android.text.TextUtils.join("\n", links);
+            input.setText(android.text.TextUtils.join("\n", ShareLinks.extract(combined)));
+            input.setSelection(input.length());
+        } catch (Exception error) {
+            if (notify) toast(error.getMessage());
+        }
+    }
     private void updateInputPreview() {
-        if (loadingQueueInput || linkPreview == null || parseButton == null) return;
+        if (linkPreview == null || parseButton == null) return;
         String value = input.getText().toString().trim();
         int count = 0;
         String hint = "等待添加链接 · 支持整段分享文字";
@@ -543,6 +553,11 @@ public class MainActivity extends Activity {
         parseButton.setText(count > 0 ? "开始下载 " + count + " 个视频" : "添加链接后开始下载");
         parseButton.setEnabled(count > 0 && !busy && !queue.running());
         clearButton.setEnabled(!value.isEmpty() && !busy && !queue.running());
+        pasteButton.setText(value.isEmpty() ? "粘贴链接" : "追加剪贴板链接");
+        updateHeroAction();
+    }
+    private void updateHeroAction() {
+        heroAction.setText(queue.running() || busy ? "查看下载进度" : input.length() == 0 ? "粘贴链接" : "继续编辑链接");
     }
     private LinearLayout panel(LinearLayout parent, int color) {
         LinearLayout card = new LinearLayout(this);
@@ -600,13 +615,44 @@ public class MainActivity extends Activity {
     private void showTasks() {
         if (tasksDialog != null && tasksDialog.isShowing()) return;
         if (taskCard.getParent() != null) ((android.view.ViewGroup) taskCard.getParent()).removeView(taskCard);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(taskCard);
-        scroll.getViewTreeObserver().addOnScrollChangedListener(this::loadVisibleThumbnails);
-        tasksDialog = new AlertDialog.Builder(this).setView(scroll).setNegativeButton("收起（继续处理）", null).create();
+        taskScroll = new ScrollView(this);
+        taskScroll.setFillViewport(true);
+        taskScroll.addView(taskCard);
+        taskScroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> loadVisibleThumbnails());
+        taskCard.setFocusableInTouchMode(true);
+        taskCard.requestFocus();
+        tasksDialog = new AlertDialog.Builder(this).setView(taskScroll).setNegativeButton("收起", null).create();
+        tasksDialog.setOnDismissListener(dialog -> { if (dialog == tasksDialog) clearTaskRows(); });
         tasksDialog.show();
         styleSheet(tasksDialog, true);
-        tasksList.post(this::loadVisibleThumbnails);
+        tasksDialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        historyLimit = 25;
+        renderTaskList();
+    }
+    private void showTaskTools() {
+        new AlertDialog.Builder(this).setTitle("任务工具")
+            .setItems(new String[]{"复制任务诊断", "清空已结束记录"}, (dialog, which) -> {
+                if (which == 0) copyDiagnostics();
+                else new AlertDialog.Builder(this).setTitle("清空下载记录？")
+                    .setMessage("只移除已结束的记录，不删除视频文件，也不会停止正在进行的任务。")
+                    .setPositiveButton("清空记录", (confirmation, action) -> {
+                        for (BatchQueue.Item item : new ArrayList<>(queue.items())) queue.removeFinished(item);
+                        history.clear();
+                        savedUri = null;
+                        persistHistory();
+                        renderQueue();
+                    }).setNegativeButton("保留", null).show();
+            }).setNegativeButton("关闭", null).show();
+    }
+    private void copyDiagnostics() {
+        android.content.pm.PackageInfo provider = WebView.getCurrentWebViewPackage();
+        StringBuilder report = new StringBuilder("视频留存 ").append(appVersion).append("\nAndroid ").append(android.os.Build.VERSION.RELEASE)
+            .append("\nWebView ").append(provider == null ? "未知" : provider.versionName)
+            .append("\n").append(queue.summary());
+        for (BatchQueue.Item item : queue.items()) report.append("\n\n").append(item.status).append(" · ")
+            .append(item.detail.replaceAll("https?://\\S+", "[媒体地址已隐藏]")).append("\n").append(item.link);
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("任务诊断", report.toString()));
+        toast("已复制当前批次任务诊断");
     }
     private void showSettings() {
         if (settingsDialog != null && settingsDialog.isShowing()) return;
@@ -616,6 +662,114 @@ public class MainActivity extends Activity {
         settingsDialog = new AlertDialog.Builder(this).setView(scroll).setNegativeButton("完成", null).create();
         settingsDialog.show();
         styleSheet(settingsDialog, false);
+    }
+    private void showAbout() {
+        if (aboutDialog != null && aboutDialog.isShowing()) return;
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(22), dp(18), dp(22), dp(18));
+        content.addView(iconHeading("关于视频留存", R.drawable.ic_launcher, INK, 22));
+        content.addView(caption("当前版本 " + appVersion + "  ·  MIT 开源许可\n仅支持有权下载的抖音公开视频；解析与保存均在本机完成。", 13));
+        Button source = button("GitHub 源码与问题反馈", content);
+        toneButton(source, BLUE, PALE_BLUE);
+        buttonIcon(source, R.drawable.ic_browser);
+        source.setOnClickListener(view -> openProjectLink(ReleaseUpdates.PROJECT));
+        android.widget.Switch automatic = new android.widget.Switch(this);
+        automatic.setText("自动检查更新");
+        automatic.setTextColor(INK);
+        automatic.setMinHeight(dp(48));
+        automatic.setChecked(settings.getBoolean("auto_update_check", true));
+        content.addView(automatic, full());
+        content.addView(caption("应用回到前台时最多每天检查一次 GitHub。不发送分享链接或下载历史，不自动下载或安装。", 12));
+        automatic.setOnCheckedChangeListener((view, enabled) -> {
+            settings.edit().putBoolean("auto_update_check", enabled).apply();
+            if (enabled) checkForUpdates(false);
+        });
+        updateStatus = caption("", 13);
+        updateStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        content.addView(updateStatus);
+        availableUpdateButton = button("查看可用更新", content);
+        primary(availableUpdateButton);
+        availableUpdateButton.setOnClickListener(view -> showAvailableUpdate());
+        checkUpdateButton = button("检查更新", content);
+        toneButton(checkUpdateButton, ACCENT, PALE_TEAL);
+        buttonIcon(checkUpdateButton, R.drawable.ic_refresh);
+        checkUpdateButton.setOnClickListener(view -> checkForUpdates(true));
+        Button details = button("查看发布记录", content);
+        toneButton(details, MUTED, BACKGROUND);
+        details.setOnClickListener(view -> openProjectLink(ReleaseUpdates.RELEASES));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        aboutDialog = new AlertDialog.Builder(this).setView(scroll).setNegativeButton("完成", null).create();
+        aboutDialog.setOnDismissListener(dialog -> {
+            if (dialog != aboutDialog) return;
+            updateStatus = null;
+            checkUpdateButton = null;
+            availableUpdateButton = null;
+        });
+        aboutDialog.show();
+        styleSheet(aboutDialog, false);
+        refreshUpdateUi();
+    }
+    private void refreshUpdateUi() {
+        updateNotice.setVisibility(availableUpdate == null ? View.GONE : View.VISIBLE);
+        if (availableUpdate != null) updateNotice.setText("发现新版本 " + availableUpdate.version + "  ›");
+        if (updateStatus == null) return;
+        String status = checkingUpdate ? "正在检查 GitHub…" : updateMessage != null ? updateMessage :
+            availableUpdate != null ? "发现版本 " + availableUpdate.version : "点按下方按钮检查最新正式版本。";
+        updateStatus.setText(status);
+        checkUpdateButton.setEnabled(!checkingUpdate);
+        availableUpdateButton.setVisibility(availableUpdate == null || checkingUpdate ? View.GONE : View.VISIBLE);
+    }
+    private void checkForUpdates(boolean manual) {
+        if (destroyed || checkingUpdate) return;
+        long now = System.currentTimeMillis();
+        if (!manual && (!settings.getBoolean("auto_update_check", true) ||
+            !ReleaseUpdates.isDue(settings.getLong("last_update_check", 0), now))) return;
+        settings.edit().putLong("last_update_check", now).apply();
+        checkingUpdate = true;
+        refreshUpdateUi();
+        updateExecutor.execute(() -> {
+            ReleaseUpdates.Release release = null;
+            String failure = null;
+            try { release = ReleaseUpdates.check(appVersion); }
+            catch (ReleaseUpdates.CheckException error) { failure = error.getMessage(); }
+            catch (java.io.IOException error) { failure = "暂时无法检查更新，请检查网络能否访问 GitHub。"; }
+            ReleaseUpdates.Release result = release;
+            String problem = failure;
+            handler.post(() -> {
+                if (destroyed) return;
+                checkingUpdate = false;
+                if (problem == null) {
+                    availableUpdate = result;
+                    settings.edit().putString("update_tag", result == null ? "" : result.tag)
+                        .putBoolean("update_apk", result != null && result.apk != null).apply();
+                }
+                updateMessage = problem != null ? problem : result == null ? "没有比当前版本更新的正式发布。" : "发现版本 " + result.version;
+                refreshUpdateUi();
+                if (manual && problem == null && result != null && aboutDialog != null && aboutDialog.isShowing()) showAvailableUpdate();
+            });
+        });
+    }
+    private void showAvailableUpdate() {
+        ReleaseUpdates.Release release = availableUpdate;
+        if (release == null) return;
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("发现新版本 " + release.version)
+            .setMessage("当前版本：" + appVersion + "\n\n" + (release.apk == null ? "尚未确认有正式 APK，请在 GitHub 发布页查看。" :
+                "将用浏览器打开 GitHub 下载链接，再由 Android 确认安装。请使用同签名的正式 APK 覆盖安装，不必先卸载。"))
+            .setNegativeButton("稍后", null);
+        if (release.apk != null) dialog.setPositiveButton("下载 APK", (view, which) -> openProjectLink(release.apk))
+            .setNeutralButton("版本说明", (view, which) -> openProjectLink(release.page));
+        else dialog.setPositiveButton("打开发布页", (view, which) -> openProjectLink(release.page));
+        dialog.show();
+    }
+    private void openProjectLink(String address) {
+        if (busy || queue.running()) {
+            toast("请等本批下载结束后再打开 GitHub");
+            return;
+        }
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address))); }
+        catch (android.content.ActivityNotFoundException error) { toast("未找到可打开 GitHub 的浏览器"); }
     }
     private void styleSheet(AlertDialog dialog, boolean tall) {
         android.view.Window window = dialog.getWindow();
@@ -634,6 +788,7 @@ public class MainActivity extends Activity {
         if (inputDialog != null && inputDialog.isShowing()) styleSheet(inputDialog, false);
         if (tasksDialog != null && tasksDialog.isShowing()) styleSheet(tasksDialog, true);
         if (settingsDialog != null && settingsDialog.isShowing()) styleSheet(settingsDialog, false);
+        if (aboutDialog != null && aboutDialog.isShowing()) styleSheet(aboutDialog, false);
         if (itemDialog != null && itemDialog.isShowing()) styleSheet(itemDialog, false);
         if (browserContainer != null) {
             browserContainer.getLayoutParams().height = Math.min(dp(430), getResources().getDisplayMetrics().heightPixels / 2);
@@ -650,6 +805,7 @@ public class MainActivity extends Activity {
         browser.destroy();
         browser = null;
         browserContainer.setVisibility(View.GONE);
+        officialPageButton.setVisibility(View.GONE);
     }
 
     private void createBrowser(int task) {
@@ -735,16 +891,14 @@ public class MainActivity extends Activity {
     }
     private void setBusy(boolean value) {
         busy = value;
-        input.setEnabled(!value && !queue.running());
-        parseButton.setEnabled(!value && !queue.running());
-        folderButton.setEnabled(!value && !queue.running());
-        defaultButton.setEnabled(!value && !queue.running());
-        saveButton.setEnabled(!value);
-        pasteButton.setEnabled(!value && !queue.running());
-        clearButton.setEnabled(!value && !queue.running());
-        retryButton.setEnabled(!value && !queue.running());
-        if (!value && !queue.running()) updateInputPreview();
-        cancelButton.setVisibility(value ? View.VISIBLE : View.GONE);
+        boolean idle = !value && !queue.running();
+        input.setEnabled(idle);
+        folderButton.setEnabled(idle);
+        defaultButton.setEnabled(idle);
+        pasteButton.setEnabled(idle);
+        updateInputPreview();
+        retryButton.setVisibility(idle && queue.hasFailures() ? View.VISIBLE : View.GONE);
+        cancelButton.setVisibility(queue.current() != null || queue.running() ? View.VISIBLE : View.GONE);
         if (value) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -755,29 +909,37 @@ public class MainActivity extends Activity {
             return "https".equals(uri.getScheme()) && uri.getUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443) && (host(uri.getHost(), "douyin.com") || host(uri.getHost(), "iesdouyin.com"));
         } catch (Exception error) { return false; }
     }
-    private String shareLink(String text) throws Exception {
-        List<String> links = ShareLinks.extract(text);
-        if (links.size() != 1) throw new Exception("当前识别步骤只接受一个视频。");
-        return links.get(0);
-    }
-
     private void startBatch() {
         if (busy || queue.running()) return;
         try {
             List<String> links = ShareLinks.extract(input.getText().toString());
-            new AlertDialog.Builder(this).setTitle("开始下载 " + links.size() + " 个视频？")
-                .setMessage("仅下载你有权保存的公开视频。将逐条识别并保存，失败后继续下一条。请保持应用在前台，停止后不会继续下载剩余任务。")
-                .setPositiveButton("开始下载", (dialog, which) -> {
-                    history.archive(queue.items());
-                    queue.start(links);
-                    queueGeneration++;
-                    if (inputDialog != null) inputDialog.dismiss();
-                    renderQueue();
-                    nextQueued();
-                }).setNegativeButton("返回修改", null).show();
+            startLinks(links);
+            input.setText("");
         } catch (Exception error) {
-            new AlertDialog.Builder(this).setMessage(error.getMessage()).setPositiveButton("知道了", null).show();
+            toast(error.getMessage());
         }
+    }
+    private void startLinks(List<String> links) {
+        if (destroyed || busy || queue.running() || queue.current() != null) return;
+        history.archive(queue.items());
+        queue.start(links);
+        persistHistory();
+        if (inputDialog != null) inputDialog.dismiss();
+        beginQueue();
+    }
+    private void beginQueue() {
+        queueGeneration++;
+        taskFilter = TaskFilter.ALL;
+        if (taskSearch.length() > 0) taskSearch.setText("");
+        historyLimit = 25;
+        taskSearch.clearFocus();
+        if (tasksDialog != null && tasksDialog.isShowing()) {
+            ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(taskSearch.getWindowToken(), 0);
+        }
+        if (taskScroll != null) taskScroll.scrollTo(0, 0);
+        nextQueued();
+        showTasks();
     }
     private void nextQueued() {
         if (destroyed || busy || !queue.running()) return;
@@ -785,24 +947,17 @@ public class MainActivity extends Activity {
         renderQueue();
         if (item == null) {
             setBusy(false);
-            input.setText("");
-            video = null;
-            saveButton.setVisibility(View.GONE);
-            message.setText("本批任务已结束。\n" + queue.summary());
-            homeSummary.setText("本批已结束 · " + queue.summary() + "\n点击查看结果或重试失败项");
-            toast("本批处理完成，成功与失败结果可在任务中查看");
+            message.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
+            homeSummary.setText("本批处理完成\n" + queue.summary());
+            toast("处理完成 · " + queue.summary());
             return;
         }
-        loadingQueueInput = true;
-        input.setText(item.link);
-        loadingQueueInput = false;
-        parse();
+        parse(item.link);
     }
     private void finishQueued(String status, String detail, Uri file) {
         if (queue.current() == null) return;
         queue.finish(status, detail, file == null ? null : file.toString());
-        video = null;
-        saveButton.setVisibility(View.GONE);
         renderQueue();
         if (queue.running()) {
             int expectedGeneration = queueGeneration;
@@ -816,38 +971,88 @@ public class MainActivity extends Activity {
     }
     private void retryBatch() {
         if (busy || queue.running()) return;
-        new AlertDialog.Builder(this).setTitle("重新处理未完成的任务？")
-            .setMessage("只重试失败或已停止的任务，成功的视频不会重复下载；播放地址会重新识别。")
-            .setPositiveButton("重试", (dialog, which) -> {
-                if (queue.retryFailures()) {
-                    queueGeneration++;
-                    renderQueue();
-                    nextQueued();
-                } else message.setText("没有需要重试的任务。");
-            }).setNegativeButton("取消", null).show();
+        if (queue.retryFailures()) beginQueue();
+        else toast("没有需要重试的任务");
     }
     private void renderQueue() {
+        String summary = queue.items().isEmpty() ? "暂无当前任务" : queue.summary();
+        queueSummary.setText(summary);
+        homeSummary.setText(queue.items().isEmpty() ? history.items().isEmpty() ? "还没有下载记录" : "已保留 " + history.items().size() + " 条下载记录" : (queue.running() ? "正在按顺序处理\n" : "") + summary);
+        updateHeroAction();
+        tasksShortcut.setText(queue.running() ? "查看进度" : "下载记录");
+        boolean hasFailures = queue.hasFailures();
+        retryButton.setVisibility(hasFailures && !queue.running() && !busy ? View.VISIBLE : View.GONE);
+        cancelButton.setVisibility(queue.current() != null || queue.running() ? View.VISIBLE : View.GONE);
+        persistQueue();
+        renderTaskList();
+    }
+    private LinearLayout.LayoutParams taskControlWidth() {
+        LinearLayout.LayoutParams width = new LinearLayout.LayoutParams(0, -2, 1);
+        width.setMargins(dp(3), dp(6), dp(3), dp(6));
+        return width;
+    }
+    private void configureTaskTab(Button button, TaskFilter filter) {
+        button.setLayoutParams(taskControlWidth());
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(dp(6), dp(8), dp(6), dp(8));
+        button.setOnClickListener(view -> {
+            taskFilter = filter;
+            resetTaskList();
+        });
+    }
+    private void resetTaskList() {
+        historyLimit = 25;
+        renderTaskList();
+        if (taskScroll != null) taskScroll.scrollTo(0, 0);
+    }
+    private void clearTaskRows() {
         tasksList.removeAllViews();
         itemProgress.clear();
         itemSizes.clear();
         thumbnailViews.clear();
-        String summary = queue.items().isEmpty() ? "暂无任务" : queue.summary();
-        queueSummary.setText(summary);
-        homeSummary.setText(queue.items().isEmpty() ? history.items().isEmpty() ? "还没有下载任务\n添加一个链接，让喜欢的视频留在本地。" : "已保留 " + history.items().size() + " 条下载历史\n点击查看文件或重新下载" : (queue.running() ? "正在按顺序处理\n" : "") + summary + "\n点击查看详情与历史");
-        heroAction.setText(queue.running() || busy ? "查看正在处理的任务" : "粘贴链接，开始下载");
-        tasksShortcut.setText(queue.items().isEmpty() ? "下载任务" : "下载任务 · " + queue.items().size());
-        boolean hasFailures = false;
-        for (BatchQueue.Item item : queue.items()) if (item.status.equals("error") || item.status.equals("cancelled")) hasFailures = true;
-        retryButton.setVisibility(hasFailures ? View.VISIBLE : View.GONE);
-        List<BatchQueue.Item> visible = new ArrayList<>(queue.items());
-        visible.addAll(history.items());
-        toneButton(allTab, failuresOnly ? MUTED : BLUE, failuresOnly ? BACKGROUND : PALE_BLUE);
-        toneButton(failedTab, failuresOnly ? RED : MUTED, failuresOnly ? 0xfffbefed : BACKGROUND);
-        int shown = 0;
-        for (BatchQueue.Item item : visible) {
-            if (failuresOnly && !item.status.equals("error") && !item.status.equals("cancelled")) continue;
-            shown++;
+    }
+    private void renderTaskList() {
+        if (tasksDialog == null || !tasksDialog.isShowing()) return;
+        clearTaskRows();
+        styleTaskTab(allTab, TaskFilter.ALL, BLUE, PALE_BLUE);
+        styleTaskTab(savedTab, TaskFilter.SAVED, ACCENT, PALE_TEAL);
+        styleTaskTab(failedTab, TaskFilter.FAILED, RED, statusSurface("error"));
+        String query = taskSearch.getText().toString();
+        List<BatchQueue.Item> current = taskFilter.select(queue.items(), query);
+        List<BatchQueue.Item> older = taskFilter.select(history.items(), query);
+        addTaskSection(queue.running() ? "当前批次" : "最近批次", current, current.size());
+        addTaskSection("更早的记录", older, historyLimit);
+        if (current.isEmpty() && older.isEmpty()) {
+            tasksList.addView(caption(!query.trim().isEmpty() ? "没有匹配的记录，试试其他关键词。" : taskFilter == TaskFilter.SAVED ? "还没有已保存的视频。" : taskFilter == TaskFilter.FAILED ? "没有失败或已停止的记录。" : "还没有下载记录，添加链接后会显示在这里。", 14));
+        }
+        if (older.size() > historyLimit) {
+            Button more = button("显示更多记录 · " + historyLimit + " / " + older.size(), tasksList);
+            toneButton(more, BLUE, PALE_BLUE);
+            more.setOnClickListener(view -> {
+                historyLimit += 25;
+                renderTaskList();
+            });
+        }
+        tasksList.post(this::loadVisibleThumbnails);
+    }
+    private void styleTaskTab(Button button, TaskFilter filter, int color, int surface) {
+        boolean selected = taskFilter == filter;
+        button.setSelected(selected);
+        toneButton(button, selected ? color : MUTED, selected ? surface : Color.WHITE);
+    }
+    private void addTaskSection(String label, List<BatchQueue.Item> items, int limit) {
+        if (items.isEmpty()) return;
+        TextView heading = text(label + " · " + items.size(), 13);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setAccessibilityHeading(true);
+        tasksList.addView(heading);
+        for (int index = 0; index < Math.min(limit, items.size()); index++) {
+            BatchQueue.Item item = items.get(index);
             LinearLayout row = panel(tasksList, Color.WHITE);
+            row.setPadding(dp(12), dp(8), dp(4), dp(8));
+            LinearLayout.LayoutParams rowSpacing = (LinearLayout.LayoutParams) row.getLayoutParams();
+            rowSpacing.setMargins(0, dp(4), 0, dp(4));
             String state;
             switch (item.status) {
                 case "done": state = "✓ 已保存"; break;
@@ -864,7 +1069,7 @@ public class MainActivity extends Activity {
             FrameLayout cover = new FrameLayout(this);
             cover.setBackground(rounded(statusSurface(item.status), statusSurface(item.status)));
             ImageView placeholder = new ImageView(this);
-            placeholder.setImageResource(R.drawable.ic_play);
+            placeholder.setImageResource(item.fileUri != null ? R.drawable.ic_play : R.drawable.ic_tasks);
             placeholder.setImageTintList(ColorStateList.valueOf(statusColor));
             placeholder.setPadding(dp(18), dp(22), dp(18), dp(22));
             placeholder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -889,12 +1094,8 @@ public class MainActivity extends Activity {
             badge.setBackground(rounded(statusSurface(item.status), statusSurface(item.status)));
             badge.setPadding(dp(8), dp(3), dp(8), dp(3));
             statusLine.addView(badge);
-            TextView more = text("视频  ⋮", 12);
-            more.setTextColor(MUTED);
-            more.setGravity(android.view.Gravity.END);
-            statusLine.addView(more, new LinearLayout.LayoutParams(0, -2, 1));
             body.addView(statusLine);
-            TextView title = text(item.title, 14);
+            TextView title = text(taskTitle(item), 14);
             title.setTypeface(null, Typeface.BOLD);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -911,25 +1112,48 @@ public class MainActivity extends Activity {
             itemSizes.put(item, size);
             updateItemProgress(item);
             row.setBackground(touchBackground(Color.WHITE, 0xffe6eced));
-            row.setContentDescription(item.title + "，" + state + "，点击打开任务操作");
-            row.setOnClickListener(view -> showItemActions(item));
+            row.setContentDescription(taskTitle(item) + "，" + state + (item.fileUri == null ? "，查看任务操作" : "，播放视频"));
+            row.setOnClickListener(view -> {
+                if (item.fileUri == null) showItemActions(item);
+                else openSavedFile(Uri.parse(item.fileUri), item, false);
+            });
+            if (item.fileUri != null) {
+                Button more = button("⋮", row);
+                more.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+                more.setMinimumWidth(0);
+                more.setMinWidth(0);
+                more.setMinHeight(0);
+                more.setMinimumHeight(0);
+                more.setTextSize(22);
+                more.setPadding(0, 0, 0, 0);
+                more.setContentDescription(item.title + "的更多操作");
+                toneButton(more, MUTED, Color.WHITE);
+                more.setOnClickListener(view -> showItemActions(item));
+            } else if (item.canRetry() && !busy && !queue.running()) {
+                android.widget.ImageButton retry = new android.widget.ImageButton(this);
+                retry.setImageResource(R.drawable.ic_refresh);
+                retry.setBackground(touchBackground(PALE_BLUE, PALE_BLUE));
+                retry.setContentDescription("重试：" + taskTitle(item));
+                row.addView(retry, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                retry.setOnClickListener(view -> redownload(item));
+            }
         }
-        if (shown == 0) tasksList.addView(caption(failuresOnly ? "没有失败或取消的记录" : "还没有下载记录，添加链接后会显示在这里。", 14));
-        tasksList.addView(caption("保留最近 500 条历史 · 点击卡片查看更多操作\n移除记录不会删除视频文件", 12));
-        retryButton.setEnabled(!busy && !queue.running());
-        cancelButton.setVisibility(busy || queue.running() ? View.VISIBLE : View.GONE);
-        persistQueue();
-        persistHistory();
-        tasksList.post(this::loadVisibleThumbnails);
+    }
+    private String taskTitle(BatchQueue.Item item) {
+        if (!item.title.equals("等待识别")) return item.title;
+        String identifier = Uri.parse(item.link).getLastPathSegment();
+        return identifier == null ? "抖音视频" : "抖音视频 · " + identifier;
     }
     private void updateItemProgress(BatchQueue.Item item) {
         ProgressBar bar = itemProgress.get(item);
         TextView size = itemSizes.get(item);
         if (bar == null || size == null) return;
-        bar.setIndeterminate(item.status.equals("parsing") || item.status.equals("downloading") && item.total <= 0);
-        bar.setProgress(item.status.equals("done") ? 100 : item.total > 0 ? (int) Math.min(100, item.received * 100 / item.total) : 0);
+        boolean downloading = item.status.equals("downloading");
+        bar.setVisibility(downloading ? View.VISIBLE : View.GONE);
+        bar.setIndeterminate(downloading && item.total <= 0);
+        bar.setProgress(item.total > 0 ? (int) Math.min(100, item.received * 100 / item.total) : 0);
         size.setText(item.status.equals("downloading") || item.status.equals("done") ?
-            formatBytes(item.received) + (item.total > 0 ? " / " + formatBytes(item.total) : "") + (item.quality == null ? "" : " · " + item.quality) : item.detail);
+            formatBytes(item.received) + (downloading && item.total > 0 ? " / " + formatBytes(item.total) : "") + (item.quality == null ? "" : " · " + item.quality) : item.detail);
         size.setMaxLines(2);
         size.setEllipsize(android.text.TextUtils.TruncateAt.END);
     }
@@ -962,7 +1186,7 @@ public class MainActivity extends Activity {
         });
     }
     private void loadVisibleThumbnails() {
-        if (destroyed) return;
+        if (destroyed || tasksDialog == null || !tasksDialog.isShowing()) return;
         android.graphics.Rect bounds = new android.graphics.Rect();
         for (java.util.Map.Entry<ImageView, String> entry : thumbnailViews.entrySet()) {
             if (entry.getKey().getGlobalVisibleRect(bounds)) loadThumbnail(entry.getValue(), entry.getKey());
@@ -1060,7 +1284,7 @@ public class MainActivity extends Activity {
         LinearLayout menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(dp(20), dp(16), dp(20), dp(20));
-        TextView heading = text(item.title, 18);
+        TextView heading = text(taskTitle(item), 18);
         heading.setMaxLines(2);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         menu.addView(heading);
@@ -1080,11 +1304,12 @@ public class MainActivity extends Activity {
         });
         if (item == queue.current() || item.status.equals("waiting")) menuAction(menu, "取消此任务", R.drawable.ic_delete, RED, () -> cancelItem(item));
         else {
-            menuAction(menu, "重新识别并下载", R.drawable.ic_refresh, BLUE, () -> redownload(item));
+            menuAction(menu, item.canRetry() ? "重试此任务" : "重新下载", R.drawable.ic_refresh, BLUE, () -> redownload(item));
             menuAction(menu, "删除这条记录（保留文件）", R.drawable.ic_delete, RED, () -> new AlertDialog.Builder(this).setMessage("仅删除记录，不删除视频文件。")
                 .setPositiveButton("删除记录", (dialog, which) -> {
                     queue.removeFinished(item);
                     history.remove(item);
+                    persistHistory();
                     refreshSavedUri();
                     renderQueue();
                 }).setNegativeButton("取消", null).show());
@@ -1109,9 +1334,13 @@ public class MainActivity extends Activity {
     }
     private void redownload(BatchQueue.Item item) {
         if (busy || queue.running()) { toast("请先等待当前批次完成，或停止全部任务"); return; }
-        if (tasksDialog != null) tasksDialog.dismiss();
-        input.setText(item.link);
-        showDownloadPanel();
+        if (item.canRetry()) {
+            if (queue.retry(item)) beginQueue();
+            else startLinks(Collections.singletonList(item.link));
+        } else new AlertDialog.Builder(this).setTitle("重新下载这个视频？")
+            .setMessage("将保存为新文件，不会覆盖之前的视频。")
+            .setPositiveButton("重新下载", (dialog, which) -> startLinks(Collections.singletonList(item.link)))
+            .setNegativeButton("取消", null).show();
     }
     private void showFileLocation(BatchQueue.Item item) {
         String value = item.location == null ? "旧记录未保存目录说明。文件访问地址：\n" + item.fileUri : item.location;
@@ -1163,24 +1392,20 @@ public class MainActivity extends Activity {
         String path = uri.getPath();
         return "www.douyin.com".equals(uri.getHost()) && (("/video/" + videoId).equals(path) || ("/video/" + videoId + "/").equals(path));
     }
-    private void parse() {
+    private void parse(String link) {
         if (busy) return;
-        video = null;
-        parsedInput = null;
-        saveButton.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);
         try {
-            String text = input.getText().toString();
-            String link = shareLink(text);
             String directId = idFromUrl(link);
             int task = parseSession.begin(directId);
-            parsedInput = text;
             parseDiagnostic = "页面加载中";
             pageError = null;
             setBusy(true);
-            message.setText("正在解析当前链接并启动全新的播放页面…");
+            message.setVisibility(View.VISIBLE);
+            message.setText("正在加载官方作品页…");
             createBrowser(task);
             browserContainer.setVisibility(View.VISIBLE);
+            officialPageButton.setVisibility(View.VISIBLE);
             handler.postDelayed(() -> failParse(task, "识别超时（" + (pageError == null ? parseDiagnostic : pageError) + "）。请在官方页面确认能否播放；如要求登录或验证，请手动完成后重试。"), 90000);
             loadVideo(task, link);
         } catch (Exception error) {
@@ -1206,8 +1431,6 @@ public class MainActivity extends Activity {
         parseSession.cancel();
         if (activeConnection != null) activeConnection.disconnect();
         if (browser != null) browser.stopLoading();
-        video = null;
-        parsedInput = null;
         setBusy(false);
         message.setText(reason);
         finishQueued("error", reason, null);
@@ -1240,8 +1463,10 @@ public class MainActivity extends Activity {
         }
         browser.evaluateJavascript(playerScript(expectedId), result -> {
             if (destroyed || !parseSession.isActive(task)) return;
+            JSONObject info;
+            String title;
             try {
-                JSONObject info = new JSONObject(result);
+                info = new JSONObject(result);
                 if (!info.has("video_id")) {
                     String state = info.optString("state");
                     parseDiagnostic = state.equals("verification") ? "官方页面要求验证" : state.equals("media") ? "播放器已出现，尚未取得当前作品地址" : state.equals("page") ? "尚未进入目标作品页" : "等待官方页面加载";
@@ -1253,26 +1478,16 @@ public class MainActivity extends Activity {
                 JSONArray urls = info.getJSONArray("urls");
                 if (urls.length() == 0 || urls.length() > 6) throw new Exception("no URLs");
                 for (int index = 0; index < urls.length(); index++) if (!mediaUrl(urls.getString(index))) throw new Exception("invalid URL");
-                if (!parseSession.finish(task, info.getString("video_id"))) return;
-                destroyBrowser();
-                video = info;
-                setBusy(false);
-                if (queue.current() != null) {
-                    if (!queue.downloading(info.getString("video_id"), info.getString("title"))) {
-                        video = null;
-                        renderQueue();
-                        nextQueued();
-                        return;
-                    }
-                    renderQueue();
-                    download();
-                    return;
-                }
-                message.setText("识别成功\n\n" + info.getString("title") + "\n\n时长约 " + Math.round(info.getDouble("duration")) + " 秒");
-                saveButton.setVisibility(View.VISIBLE);
+                title = info.getString("title");
             } catch (Exception error) {
                 handler.postDelayed(() -> pollPlayer(task, attempts + 1), 1000);
+                return;
             }
+            if (!parseSession.finish(task, expectedId)) return;
+            destroyBrowser();
+            setBusy(false);
+            if (queue.downloading(expectedId, title)) download(info);
+            else nextQueued();
         });
     }
     private boolean mediaUrl(String value) {
@@ -1382,15 +1597,7 @@ public class MainActivity extends Activity {
         }
         throw new Exception("视频地址跳转过多。");
     }
-    private void download() {
-        if (busy || video == null) return;
-        if (parsedInput == null || !parsedInput.equals(input.getText().toString())) {
-            video = null;
-            saveButton.setVisibility(View.GONE);
-            message.setText("链接已变化，请先识别当前视频。");
-            return;
-        }
-        JSONObject selected = video;
+    private void download(JSONObject selected) {
         String tree = settings.getString("tree", null);
         BatchQueue.Item downloadingItem = queue.current();
         int task = transferSession.begin();
@@ -1503,7 +1710,7 @@ public class MainActivity extends Activity {
                     setBusy(false);
                     progress.setIndeterminate(false);
                     progress.setProgress(100);
-                    message.setText("下载完成\n" + name + "\n\n可点击“打开已保存的视频”，或在文件管理器中查看。");
+                    message.setText("已保存 · " + formatBytes(fileSize) + " · " + quality);
                     finishQueued("done", "已保存：" + name, completed);
                 });
             } catch (Exception error) {
@@ -1539,7 +1746,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (busy || queue.running()) {
-            message.setText("当前任务尚未结束，请先完成或取消，再分享新链接。");
+            toast("当前任务尚未结束，请先完成或停止，再分享新链接");
             return;
         }
         setIntent(intent);
@@ -1550,6 +1757,10 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this).setMessage("任务进行中，要取消并退出吗？").setPositiveButton("取消并退出", (dialog, which) -> { cancel(); finish(); }).setNegativeButton("继续任务", null).show();
         } else super.onBackPressed();
     }
+    @Override protected void onResume() {
+        super.onResume();
+        checkForUpdates(false);
+    }
     @Override protected void onDestroy() {
         destroyed = true;
         persistQueue();
@@ -1557,6 +1768,7 @@ public class MainActivity extends Activity {
         if (inputDialog != null) inputDialog.dismiss();
         if (tasksDialog != null) tasksDialog.dismiss();
         if (settingsDialog != null) settingsDialog.dismiss();
+        if (aboutDialog != null) aboutDialog.dismiss();
         if (itemDialog != null) itemDialog.dismiss();
         transferSession.cancel();
         parseSession.cancel();
@@ -1564,6 +1776,7 @@ public class MainActivity extends Activity {
         if (activeConnection != null) activeConnection.disconnect();
         executor.shutdown();
         fileExecutor.shutdownNow();
+        updateExecutor.shutdownNow();
         thumbnailExecutor.shutdownNow();
         destroyBrowser();
         super.onDestroy();
